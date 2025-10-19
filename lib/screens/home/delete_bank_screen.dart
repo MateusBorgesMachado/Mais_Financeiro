@@ -13,10 +13,40 @@ class DeletarForm extends StatefulWidget {
 }
 
 class DeletarFormScreen extends State<DeletarForm> {
+  bool _isButtonEnabled = true;
+
   @override
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  void _desativarBotao() async {
+    setState(() {
+      _isButtonEnabled = false;
+    });
+
+    try {
+      await widget.onBancoDeletado(widget.banco);
+      if (context.mounted) {
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao deletar banco: ${e.toString()}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isButtonEnabled = true;
+        });
+      }
+    }
   }
 
   @override
@@ -85,29 +115,7 @@ class DeletarFormScreen extends State<DeletarForm> {
                   ),
 
                   ElevatedButton(
-                    onPressed: () async {
-                      try {
-                        await widget.onBancoDeletado(widget.banco);
-                        if (context.mounted) {
-                          Navigator.pop(context);
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Erro ao deletar banco: ${e.toString()}',
-                              ),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                        }
-                      }
-                    },
-                    child: Text(
-                      "Confirmar",
-                      style: TextStyle(color: Colors.white),
-                    ),
+                    onPressed: _isButtonEnabled ? _desativarBotao : null,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: corPerigo,
                       padding: EdgeInsets.symmetric(
@@ -118,6 +126,19 @@ class DeletarFormScreen extends State<DeletarForm> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
+                    child: _isButtonEnabled
+                        ? Text(
+                            "Confirmar",
+                            style: TextStyle(color: Colors.white),
+                          )
+                        : SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
                   ),
                 ],
               ),

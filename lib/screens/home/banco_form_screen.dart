@@ -16,7 +16,7 @@ class BancoForm extends StatefulWidget {
 class BancoFormScreenState extends State<BancoForm> {
   final TextEditingController saldoController = TextEditingController(text: '');
   final formatter = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-
+  bool _isButtonEnabled = true;
   final _formKey = GlobalKey<FormState>();
 
   @override
@@ -53,6 +53,60 @@ class BancoFormScreenState extends State<BancoForm> {
 
     // Converte para double dividindo por 100 (formato de centavos)
     return double.parse(valorLimpo) / 100.0;
+  }
+
+  void _desativarBotao() async {
+    setState(() {
+      _isButtonEnabled = false;
+    });
+
+    if (_formKey.currentState!.validate()) {
+      try {
+        final nome = nomeController.text;
+        final saldo = _parseValorMonetario(saldoController.text);
+
+        final currentUser = AuthService.instance.currentUser;
+        if (currentUser == null) {
+          throw Exception('Usuário não está logado');
+        }
+
+        final novoBanco = Banco(
+          nome: nome,
+          saldo: saldo,
+          fisico: fisico,
+          ativo: true,
+          userId: currentUser.id,
+        );
+
+        // Aguarda a operação assíncrona
+        await widget.onBancoAdicionado(novoBanco);
+
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("Banco '$nome' adicionado com sucesso!")),
+          );
+
+          // Fecha a tela apenas após sucesso
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        // Mostra erro se houver
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Erro ao salvar banco: ${e.toString()}'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isButtonEnabled = true;
+          });
+        }
+      }
+    }
   }
 
   @override
@@ -151,7 +205,7 @@ class BancoFormScreenState extends State<BancoForm> {
                       fisico = value;
                     });
                   },
-                  activeColor: corPrincipal,
+                  activeThumbColor: corPrincipal,
                   secondary: Icon(
                     fisico ? Icons.store : Icons.computer,
                     color: corPrincipal,
@@ -166,62 +220,7 @@ class BancoFormScreenState extends State<BancoForm> {
 
                 // Botão Salvar
                 ElevatedButton(
-                  onPressed: () async {
-                    // Valida o formulário antes de prosseguir
-                    if (_formKey.currentState!.validate()) {
-                      try {
-                        final nome = nomeController.text;
-                        final saldo = _parseValorMonetario(
-                          saldoController.text,
-                        );
-
-                        final currentUser = AuthService.instance.currentUser;
-                        if (currentUser == null) {
-                          throw Exception('Usuário não está logado');
-                        }
-
-                        final novoBanco = Banco(
-                          nome: nome,
-                          saldo: saldo,
-                          fisico: fisico,
-                          ativo: true,
-                          userId: currentUser.id,
-                        );
-
-                        // Aguarda a operação assíncrona
-                        await widget.onBancoAdicionado(novoBanco);
-
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                "Banco '$nome' adicionado com sucesso!",
-                              ),
-                            ),
-                          );
-
-                          // Fecha a tela apenas após sucesso
-                          Navigator.pop(context);
-                        }
-                      } catch (e) {
-                        // Mostra erro se houver
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Erro ao salvar banco: ${e.toString()}',
-                              ),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                        }
-                      }
-                    }
-                  },
-                  child: Text(
-                    "Salvar Banco",
-                    style: TextStyle(fontSize: 16, color: Colors.white),
-                  ),
+                  onPressed: _isButtonEnabled ? _desativarBotao : null,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: corPrincipal,
                     padding: EdgeInsets.symmetric(vertical: 16),
@@ -229,6 +228,29 @@ class BancoFormScreenState extends State<BancoForm> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
+                  child: _isButtonEnabled
+                      ? const Text(
+                          "Salvar Banco",
+                          style: TextStyle(fontSize: 16, color: Colors.white),
+                        )
+                      : const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(width: 12),
+                            Text(
+                              "Salvando...",
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ],
+                        ),
                 ),
               ],
             ),

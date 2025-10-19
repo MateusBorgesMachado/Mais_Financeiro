@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:mais_financeiro/screens/home/confirma_transacao_screen.dart';
 import 'package:mais_financeiro/services/auth_service.dart';
 import 'package:mais_financeiro/transacao.dart';
 
@@ -18,6 +19,8 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
   final formatter = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
 
   final _formKey = GlobalKey<FormState>();
+
+  bool _isButtonEnabled = true;
 
   @override
   void initState() {
@@ -52,6 +55,61 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
 
     // Converte para double dividindo por 100 (formato de centavos)
     return double.parse(valorLimpo) / 100.0;
+  }
+
+  void _desativarBotao() async {
+    setState(() {
+      _isButtonEnabled = false;
+    });
+
+    // Valida o formulário antes de prosseguir
+    if (_formKey.currentState!.validate()) {
+      try {
+        final descricao = descricaoController.text;
+        var valor = _parseValorMonetario(valorController.text);
+
+        if (!entrada) {
+          valor = -valor; // Torna o valor negativo para saídas
+        }
+
+        final currentUser = AuthService.instance.currentUser;
+        if (currentUser == null) {
+          throw Exception('Usuário não está logado');
+        }
+
+        final novaTransacao = Transacao(
+          descricao: descricao,
+          valor: valor,
+          entrada: entrada,
+          bancoId: 'temp', // Será definido no repositório
+          userId: currentUser.id,
+        );
+
+        // Aguarda a operação assíncrona
+        await widget.onTransacaoAdicionado(novaTransacao);
+
+        // Fecha a tela apenas após sucesso
+        if (context.mounted) {
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        // Mostra erro se houver
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Erro ao salvar transação: ${e.toString()}'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isButtonEnabled = true;
+          });
+        }
+      }
+    }
   }
 
   @override
@@ -172,56 +230,27 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
 
                 // Botão Salvar
                 ElevatedButton(
-                  onPressed: () async {
-                    // Valida o formulário antes de prosseguir
-                    if (_formKey.currentState!.validate()) {
-                      try {
-                        final descricao = descricaoController.text;
-                        var valor = _parseValorMonetario(valorController.text);
-
-                        if (!entrada) {
-                          valor = -valor; // Torna o valor negativo para saídas
-                        }
-
-                        final currentUser = AuthService.instance.currentUser;
-                        if (currentUser == null) {
-                          throw Exception('Usuário não está logado');
-                        }
-
-                        final novaTransacao = Transacao(
-                          descricao: descricao,
-                          valor: valor,
-                          entrada: entrada,
-                          bancoId: 'temp', // Será definido no repositório
-                          userId: currentUser.id,
-                        );
-
-                        // Aguarda a operação assíncrona
-                        await widget.onTransacaoAdicionado(novaTransacao);
-
-                        // Fecha a tela apenas após sucesso
-                        if (context.mounted) {
-                          Navigator.pop(context);
-                        }
-                      } catch (e) {
-                        // Mostra erro se houver
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Erro ao salvar transação: ${e.toString()}',
-                              ),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                        }
-                      }
-                    }
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ConfirmaTransacaoScreen(
+                          transacao: Transacao(
+                            descricao: descricaoController.text,
+                            valor: _parseValorMonetario(valorController.text),
+                            entrada: entrada,
+                            bancoId: 'temp',
+                            userId: AuthService.instance.currentUser!.id,
+                          ),
+                          onTransacaoConfirmada: (novaTransacao) async {
+                            await widget.onTransacaoAdicionado(novaTransacao);
+                          },
+                        ),
+                      ),
+                    );
+                    _isButtonEnabled ? _desativarBotao : null;
                   },
-                  child: Text(
-                    "Salvar Transação",
-                    style: TextStyle(fontSize: 16, color: Colors.white),
-                  ),
+
                   style: ElevatedButton.styleFrom(
                     backgroundColor: corPrincipal,
                     padding: EdgeInsets.symmetric(vertical: 16),
@@ -229,6 +258,32 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
+                  child: _isButtonEnabled
+                      ? const Text(
+                          "Salvar Transação",
+                          style: TextStyle(fontSize: 16, color: Colors.white),
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: const [
+                            SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            ),
+                            SizedBox(width: 16),
+                            Text(
+                              "Salvando...",
+                              style: TextStyle(
+                                fontSize: 16,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
                 ),
               ],
             ),
