@@ -17,6 +17,14 @@ class ConfirmaTransacaoScreen extends StatefulWidget {
 }
 
 class ConfirmaTransacaoScreenState extends State<ConfirmaTransacaoScreen> {
+  String getTipoTransacaoTexto(bool entrada) {
+    return entrada ? "entrada" : "saída";
+  }
+
+  double inverteSinalValor(double valor, bool entrada) {
+    return entrada ? valor : -valor;
+  }
+
   @override
   Widget build(BuildContext context) {
     final Color corPrincipal = Color(0xFF2E7D32);
@@ -45,7 +53,7 @@ class ConfirmaTransacaoScreenState extends State<ConfirmaTransacaoScreen> {
               SizedBox(height: 20),
 
               Text(
-                "Você tem certeza que deseja confirmar a transação de R\$ ${widget.transacao.valor.toStringAsFixed(2)}?",
+                "Você tem certeza que deseja confirmar a ${getTipoTransacaoTexto(widget.transacao.entrada)} de R\$ ${widget.transacao.valor.toStringAsFixed(2)}?",
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 20,
@@ -66,6 +74,10 @@ class ConfirmaTransacaoScreenState extends State<ConfirmaTransacaoScreen> {
                   padding: EdgeInsets.symmetric(horizontal: 40, vertical: 15),
                 ),
                 onPressed: () async {
+                  widget.transacao.valor = inverteSinalValor(
+                    widget.transacao.valor,
+                    widget.transacao.entrada,
+                  );
                   await widget.onTransacaoConfirmada(widget.transacao);
                   Navigator.pushAndRemoveUntil(
                     context,
