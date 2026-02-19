@@ -6,7 +6,7 @@ class DeletarForm extends StatefulWidget {
   final Banco banco;
   final Future<void> Function(Banco) onBancoDeletado;
 
-  const DeletarForm({required this.onBancoDeletado, required this.banco});
+  const DeletarForm({super.key, required this.onBancoDeletado, required this.banco});
 
   @override
   DeletarFormScreen createState() => DeletarFormScreen();
@@ -100,7 +100,6 @@ class DeletarFormScreen extends State<DeletarForm> {
                     onPressed: () {
                       Navigator.pop(context);
                     },
-                    child: Text("Cancelar"),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: corPrincipal,
                       side: BorderSide(color: corPrincipal, width: 2),
@@ -112,6 +111,7 @@ class DeletarFormScreen extends State<DeletarForm> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
+                    child: Text("Cancelar"),
                   ),
 
                   ElevatedButton(

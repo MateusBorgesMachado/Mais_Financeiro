@@ -1,114 +1,130 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:mais_financeiro/screens/home/confirma_transacao_screen.dart';
 import 'package:mais_financeiro/services/auth_service.dart';
 import 'package:mais_financeiro/transacao.dart';
 
 class TransacaoForm extends StatefulWidget {
-  final Future<void> Function(Transacao) onTransacaoAdicionado;
+  // Callback genérico: serve tanto para adicionar quanto para atualizar
+  final Future<void> Function(Transacao) onSalvar;
+  final Transacao? transacaoParaEditar; // Se vier preenchido, é modo edição
 
-  const TransacaoForm({required this.onTransacaoAdicionado});
+  const TransacaoForm({
+    super.key,
+    required this.onSalvar,
+    this.transacaoParaEditar,
+  });
 
   @override
   TransacaoFormScreenState createState() => TransacaoFormScreenState();
 }
 
 class TransacaoFormScreenState extends State<TransacaoForm> {
-  final TextEditingController valorController = TextEditingController(text: '');
+  late TextEditingController valorController;
+  late TextEditingController descricaoController;
   final formatter = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-
   final _formKey = GlobalKey<FormState>();
 
   bool _isButtonEnabled = true;
+  bool entrada = true;
 
   @override
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
+    // Configuração inicial baseada se é Edição ou Nova
+    if (widget.transacaoParaEditar != null) {
+      // MODO EDIÇÃO
+      final t = widget.transacaoParaEditar!;
+      descricaoController = TextEditingController(text: t.descricao);
+      // Formata o valor existente para o padrão R$
+      final valorAbsoluto = t.valor.abs();
+      valorController = TextEditingController(
+        text: formatter.format(valorAbsoluto),
+      );
+      entrada = t.entrada;
+    } else {
+      // MODO NOVO
+      descricaoController = TextEditingController();
+      valorController = TextEditingController(text: '');
+      entrada = true;
+    }
+
+    // Listener para formatar moeda enquanto digita
     valorController.addListener(() {
       final text = valorController.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (text.isEmpty) return;
 
       final value = double.parse(text) / 100;
       final newText = formatter.format(value);
 
-      valorController.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection.collapsed(offset: newText.length),
-      );
+      if (valorController.text != newText) {
+        valorController.value = TextEditingValue(
+          text: newText,
+          selection: TextSelection.collapsed(offset: newText.length),
+        );
+      }
     });
   }
 
-  final TextEditingController descricaoController = TextEditingController();
-  DateTime data = DateTime.now();
-  bool entrada = true;
-
-  // Método para fazer parse de valor monetário
   double _parseValorMonetario(String valor) {
     if (valor.isEmpty) return 0.0;
-
-    // Remove todos os caracteres não numéricos
     String valorLimpo = valor.replaceAll(RegExp(r'[^0-9]'), '');
-
-    // Se está vazio após limpeza, retorna 0
     if (valorLimpo.isEmpty) return 0.0;
-
-    // Converte para double dividindo por 100 (formato de centavos)
     return double.parse(valorLimpo) / 100.0;
   }
 
-  void _desativarBotao() async {
-    setState(() {
-      _isButtonEnabled = false;
-    });
+  void _salvar() async {
+    if (!_formKey.currentState!.validate()) return;
 
-    // Valida o formulário antes de prosseguir
-    if (_formKey.currentState!.validate()) {
-      try {
-        final descricao = descricaoController.text;
-        var valor = _parseValorMonetario(valorController.text);
+    setState(() => _isButtonEnabled = false);
 
-        if (!entrada) {
-          valor = -valor; // Torna o valor negativo para saídas
-        }
+    try {
+      final descricao = descricaoController.text;
+      var valor = _parseValorMonetario(valorController.text);
 
-        final currentUser = AuthService.instance.currentUser;
-        if (currentUser == null) {
-          throw Exception('Usuário não está logado');
-        }
-
-        final novaTransacao = Transacao(
-          descricao: descricao,
-          valor: valor,
-          entrada: entrada,
-          bancoId: 'temp', // Será definido no repositório
-          userId: currentUser.id,
-        );
-
-        // Aguarda a operação assíncrona
-        await widget.onTransacaoAdicionado(novaTransacao);
-
-        // Fecha a tela apenas após sucesso
-        if (context.mounted) {
-          Navigator.pop(context);
-        }
-      } catch (e) {
-        // Mostra erro se houver
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao salvar transação: ${e.toString()}'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isButtonEnabled = true;
-          });
-        }
+      if (!entrada) {
+        valor = -valor;
       }
+
+      final currentUser = AuthService.instance.currentUser;
+      if (currentUser == null) throw Exception('Usuário não logado');
+
+      // Cria o objeto transação
+      // Se for edição, mantém o ID original e data original
+      // Se for novo, usa os padrões (ID novo, Data agora)
+      final transacaoSalvar = widget.transacaoParaEditar != null
+          ? widget.transacaoParaEditar!.copyWith(
+              descricao: descricao,
+              valor: valor,
+              entrada: entrada,
+            )
+          : Transacao(
+              descricao: descricao,
+              valor: valor,
+              entrada: entrada,
+              bancoId: 'temp', // Será resolvido no callback
+              userId: currentUser.id,
+            );
+
+      // Chama o callback (que pode ser adicionar ou atualizar)
+      await widget.onSalvar(transacaoSalvar);
+
+      if (context.mounted) {
+        Navigator.pop(context); // Fecha a tela direto
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro: ${e.toString()}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isButtonEnabled = true);
     }
   }
 
@@ -116,12 +132,13 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
   Widget build(BuildContext context) {
     final Color corPrincipal = Color(0xFF2E7D32);
     final Color corSaida = Colors.red.shade700;
+    final isEdicao = widget.transacaoParaEditar != null;
 
     return Scaffold(
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
         title: Text(
-          "Adicionar Transação",
+          isEdicao ? "Editar Transação" : "Adicionar Transação",
           style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
         ),
         backgroundColor: corPrincipal,
@@ -129,15 +146,12 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
       ),
       body: Padding(
         padding: const EdgeInsets.all(16.0),
-        // Usar um Form para validação profissional
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
-            // Permite rolagem se o teclado aparecer
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Seletor de Tipo de Transação (Entrada/Saída)
                 SegmentedButton<bool>(
                   segments: <ButtonSegment<bool>>[
                     ButtonSegment<bool>(
@@ -159,17 +173,11 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
                   },
                   style: SegmentedButton.styleFrom(
                     backgroundColor: Colors.white,
-                    foregroundColor: Colors.grey.shade700,
-                    selectedForegroundColor: Colors.white,
                     selectedBackgroundColor: entrada ? corPrincipal : corSaida,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
+                    selectedForegroundColor: Colors.white,
                   ),
                 ),
                 SizedBox(height: 24),
-
-                // Campo de Descrição
                 TextFormField(
                   controller: descricaoController,
                   decoration: InputDecoration(
@@ -185,16 +193,11 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
                     ),
                   ),
                   textCapitalization: TextCapitalization.sentences,
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Por favor, insira uma descrição.';
-                    }
-                    return null;
-                  },
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? 'Insira uma descrição'
+                      : null,
                 ),
                 SizedBox(height: 20),
-
-                // Campo de Valor
                 TextFormField(
                   controller: valorController,
                   keyboardType: TextInputType.number,
@@ -211,46 +214,17 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
                     ),
                   ),
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Por favor, insira um valor.';
-                    }
-                    try {
-                      double valorParsed = _parseValorMonetario(value);
-                      if (valorParsed <= 0) {
-                        return 'O valor deve ser maior que zero.';
-                      }
-                    } catch (e) {
-                      return 'Valor inválido.';
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return 'Insira um valor';
+                    if (_parseValorMonetario(v) <= 0) {
+                      return 'Valor deve ser maior que zero';
                     }
                     return null;
                   },
                 ),
                 SizedBox(height: 40),
-
-                // Botão Salvar
                 ElevatedButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => ConfirmaTransacaoScreen(
-                          transacao: Transacao(
-                            descricao: descricaoController.text,
-                            valor: _parseValorMonetario(valorController.text),
-                            entrada: entrada,
-                            bancoId: 'temp',
-                            userId: AuthService.instance.currentUser!.id,
-                          ),
-                          onTransacaoConfirmada: (novaTransacao) async {
-                            await widget.onTransacaoAdicionado(novaTransacao);
-                          },
-                        ),
-                      ),
-                    );
-                    _isButtonEnabled ? _desativarBotao : null;
-                  },
-
+                  onPressed: _isButtonEnabled ? _salvar : null,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: corPrincipal,
                     padding: EdgeInsets.symmetric(vertical: 16),
@@ -259,31 +233,11 @@ class TransacaoFormScreenState extends State<TransacaoForm> {
                     ),
                   ),
                   child: _isButtonEnabled
-                      ? const Text(
-                          "Salvar Transação",
+                      ? Text(
+                          isEdicao ? "Salvar Alterações" : "Salvar Transação",
                           style: TextStyle(fontSize: 16, color: Colors.white),
                         )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: const [
-                            SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            ),
-                            SizedBox(width: 16),
-                            Text(
-                              "Salvando...",
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
+                      : CircularProgressIndicator(color: Colors.white),
                 ),
               ],
             ),

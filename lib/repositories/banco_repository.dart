@@ -1,99 +1,46 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../banco.dart';
 import '../../transacao.dart';
-import '../../services/supabase_service.dart';
-import '../../services/user_filter_service.dart';
 
 class BancoRepository {
-  final SupabaseService _supabaseService = SupabaseService.instance;
+  final _supabase = Supabase.instance.client;
 
-  // Buscar todos os bancos ativos
+  // Buscar todos os bancos (Meus + Compartilhados)
+  // O RLS do Supabase filtra automaticamente
   Future<List<Banco>> getBancos() async {
     try {
-      final userFilter = UserFilterService.instance;
+      final response = await _supabase
+          .from('bancos')
+          .select('*, transacoes(*)') // Traz o banco E suas transações juntas
+          .order('created_at');
 
-      // Buscar todos os bancos (sem filtro no Supabase)
-      final response = await _supabaseService.getBancos();
-      print('DEBUG: ${response.length} bancos encontrados no total');
-
-      // Filtrar por usuário na camada de aplicação
-      final filteredResponse = userFilter.filterByUserId(response);
-      print('DEBUG: ${filteredResponse.length} bancos após filtro de usuário');
-
-      final List<Banco> bancos = [];
-      for (var json in filteredResponse) {
-        try {
-          final banco = Banco.fromJson(json);
-          bancos.add(banco);
-          userFilter.logUserAccess('READ', 'BANCO', banco.id);
-        } catch (e) {
-          print('ERRO ao converter banco: $json - Erro: $e');
-          // Continua sem parar o app
-        }
-      }
-
-      // Carregar transações para cada banco
-      // NÃO recalcular saldo - usar o saldo já calculado no banco de dados
-      for (var banco in bancos) {
-        try {
-          print('DEBUG: Banco ${banco.nome} - Saldo do BD: ${banco.saldo}');
-          banco.transacoes = await getTransacoesPorBanco(banco.id);
-          print(
-            'DEBUG: Banco ${banco.nome} - Transações carregadas: ${banco.transacoes.length}',
-          );
-
-          // Debug: mostrar o saldo calculado manualmente para comparação
-          double saldoCalculado = banco.transacoes.fold(
-            0.0,
-            (sum, t) => sum + t.valor,
-          );
-          print(
-            'DEBUG: Banco ${banco.nome} - Saldo calculado: $saldoCalculado',
-          );
-        } catch (e) {
-          print('ERRO ao carregar transações para banco ${banco.nome}: $e');
-          banco.transacoes = []; // Lista vazia se der erro
-        }
-      }
-
-      print('DEBUG: Total de bancos carregados: ${bancos.length}');
-      return bancos;
+      // Converte a lista de JSONs para objetos Banco
+      final dataList = List<Map<String, dynamic>>.from(response);
+      return dataList.map((map) => Banco.fromMap(map)).toList();
     } catch (e) {
-      print('ERRO GERAL ao carregar bancos: $e');
-      print('STACK TRACE: ${StackTrace.current}');
-      throw Exception('Erro ao carregar bancos: $e');
-    }
-  }
-
-  // Buscar um banco específico
-  Future<Banco?> getBanco(String id) async {
-    try {
-      final response = await _supabaseService.getBanco(id);
-      if (response == null) return null;
-
-      final banco = Banco.fromJson(response);
-      banco.transacoes = await getTransacoesPorBanco(banco.id);
-      // NÃO recalcular saldo - usar o saldo já calculado no banco de dados
-      // banco.recalcularSaldo();
-
-      return banco;
-    } catch (e) {
-      throw Exception('Erro ao carregar banco: $e');
+      throw Exception('Erro ao buscar bancos: $e');
     }
   }
 
   // Criar novo banco
   Future<Banco> createBanco(Banco banco) async {
     try {
-      final userFilter = UserFilterService.instance;
+      final user = _supabase.auth.currentUser;
+      if (user == null) throw Exception("Usuário não logado");
 
-      // Adicionar user_id aos dados
-      final bancoData = userFilter.addUserIdToData(banco.toJson());
+      // Prepara o JSON
+      final bancoMap = banco.toMap();
+      bancoMap['user_id'] = user.id; // Garante que o dono é quem está criando
+      // Removemos o ID para o banco gerar um novo
+      bancoMap.remove('id');
 
-      final response = await _supabaseService.insertBanco(bancoData);
-      final novoBanco = Banco.fromJson(response);
+      final response = await _supabase
+          .from('bancos')
+          .insert(bancoMap)
+          .select()
+          .single();
 
-      userFilter.logUserAccess('CREATE', 'BANCO', novoBanco.id);
-      return novoBanco;
+      return Banco.fromMap(response);
     } catch (e) {
       throw Exception('Erro ao criar banco: $e');
     }
@@ -102,11 +49,19 @@ class BancoRepository {
   // Atualizar banco
   Future<Banco> updateBanco(Banco banco) async {
     try {
-      final response = await _supabaseService.updateBanco(
-        banco.id,
-        banco.toJson(),
-      );
-      return Banco.fromJson(response);
+      final response = await _supabase
+          .from('bancos')
+          .update({
+            'nome': banco.nome,
+            'saldo': banco.saldo,
+            'fisico': banco.fisico,
+            'ativo': banco.ativo,
+          })
+          .eq('id', banco.id)
+          .select()
+          .single();
+
+      return Banco.fromMap(response);
     } catch (e) {
       throw Exception('Erro ao atualizar banco: $e');
     }
@@ -115,135 +70,71 @@ class BancoRepository {
   // Deletar banco
   Future<void> deleteBanco(String id) async {
     try {
-      await _supabaseService.deleteBanco(id);
+      await _supabase.from('bancos').delete().eq('id', id);
     } catch (e) {
       throw Exception('Erro ao deletar banco: $e');
     }
   }
 
-  // Ativar banco
-  Future<Banco> ativarBanco(String id) async {
-    try {
-      final response = await _supabaseService.updateBanco(id, {'ativo': true});
-      return Banco.fromJson(response);
-    } catch (e) {
-      throw Exception('Erro ao ativar banco: $e');
-    }
-  }
-
-  // Desativar banco
-  Future<Banco> desativarBanco(String id) async {
-    try {
-      final response = await _supabaseService.updateBanco(id, {'ativo': false});
-      return Banco.fromJson(response);
-    } catch (e) {
-      throw Exception('Erro ao desativar banco: $e');
-    }
-  }
-
-  // Buscar transações de um banco específico
-  Future<List<Transacao>> getTransacoesPorBanco(String bancoId) async {
-    try {
-      final userFilter = UserFilterService.instance;
-
-      // Buscar todas as transações do banco (sem filtro de usuário no Supabase)
-      final response = await _supabaseService.getTransacoesPorBanco(bancoId);
-
-      // Filtrar por usuário na camada de aplicação
-      final filteredResponse = userFilter.filterByUserId(response);
-
-      return filteredResponse.map((json) => Transacao.fromJson(json)).toList();
-    } catch (e) {
-      print('ERRO ao carregar transações do banco $bancoId: $e');
-      return []; // Retorna lista vazia em caso de erro
-    }
-  }
-
-  // Adicionar transação a um banco
+  // Adicionar transação (Atalho via BancoRepository)
   Future<void> adicionarTransacao(String bancoId, Transacao transacao) async {
     try {
-      print('DEBUG: Adicionando transação ao banco $bancoId');
-      print(
-        'DEBUG: Transação: ${transacao.descricao}, Valor: ${transacao.valor}',
-      );
+      final user = _supabase.auth.currentUser;
+      if (user == null) throw Exception("Usuário não logado");
 
-      final userFilter = UserFilterService.instance;
+      final transacaoMap = transacao.toMap();
+      transacaoMap['banco_id'] = bancoId;
+      transacaoMap['user_id'] =
+          user.id; // O autor é quem está logado (pode ser o convidado)
+      transacaoMap.remove('id');
 
-      // Criar uma nova transação com o bancoId correto
-      final novaTransacao = Transacao(
-        id: transacao.id,
-        descricao: transacao.descricao,
-        valor: transacao.valor,
-        data: transacao.data,
-        entrada: transacao.entrada,
-        bancoId: bancoId, // Forçar o bancoId correto
-        userId: '', // Será preenchido pelo userFilter
-      );
+      await _supabase.from('transacoes').insert(transacaoMap);
 
-      // Adicionar user_id aos dados
-      final transacaoData = userFilter.addUserIdToData(novaTransacao.toJson());
-
-      // Executar transação (insert + update saldo)
-      await _supabaseService.executarTransacao(transacaoData);
-
-      userFilter.logUserAccess('CREATE', 'TRANSACAO', novaTransacao.id);
-
-      print('DEBUG: Transação executada com sucesso');
+      // O Trigger no banco de dados deve atualizar o saldo automaticamente,
+      // ou você pode chamar uma RPC se tiver configurado.
     } catch (e) {
-      print('ERRO ao adicionar transação: $e');
       throw Exception('Erro ao adicionar transação: $e');
     }
   }
 
-  // Remover transação de um banco
-  Future<void> removerTransacao(String bancoId, String transacaoId) async {
+  // Buscar TODAS as transações de todos os bancos visíveis (para Relatórios)
+  Future<List<Transacao>> buscarTodasTransacoes() async {
     try {
-      await _supabaseService.removerTransacao(transacaoId, bancoId);
+      final response = await _supabase
+          .from('transacoes')
+          .select()
+          .order('data', ascending: false);
+
+      final dataList = List<Map<String, dynamic>>.from(response);
+      return dataList.map((map) => Transacao.fromMap(map)).toList();
+    } catch (e) {
+      throw Exception('Erro ao buscar todas transações: $e');
+    }
+  }
+
+  // Remover transação (Atalho via BancoRepository)
+  Future<void> removerTransacao(String transacaoId) async {
+    try {
+      await _supabase.from('transacoes').delete().eq('id', transacaoId);
     } catch (e) {
       throw Exception('Erro ao remover transação: $e');
     }
   }
 
-  // Calcular saldo total de todos os bancos
-  Future<double> calcularSaldoTotal() async {
+  // Atualizar transação (Atalho via BancoRepository)
+  Future<void> atualizarTransacao(Transacao transacao) async {
     try {
-      // Buscar bancos do usuário e calcular saldo na camada de aplicação
-      final bancos = await getBancos();
-      double saldoTotal = 0.0;
-      for (var banco in bancos) {
-        saldoTotal += banco.saldo;
-      }
-      return saldoTotal;
+      await _supabase
+          .from('transacoes')
+          .update({
+            'descricao': transacao.descricao,
+            'valor': transacao.valor,
+            'entrada': transacao.entrada,
+            'data': transacao.data.toIso8601String(),
+          })
+          .eq('id', transacao.id);
     } catch (e) {
-      print('ERRO ao calcular saldo total: $e');
-      return 0.0; // Retorna 0 em caso de erro
-    }
-  }
-
-  // Recalcular saldo de um banco
-  Future<void> recalcularSaldoBanco(String bancoId) async {
-    try {
-      await _supabaseService.recalcularSaldoBanco(bancoId);
-    } catch (e) {
-      throw Exception('Erro ao recalcular saldo do banco: $e');
-    }
-  }
-
-  // Buscar todas as transações de todos os bancos
-  Future<List<Transacao>> buscarTodasTransacoes() async {
-    try {
-      final userFilter = UserFilterService.instance;
-
-      // Buscar todas as transações (sem filtro no Supabase)
-      final response = await _supabaseService.getTransacoes();
-
-      // Filtrar por usuário na camada de aplicação
-      final filteredResponse = userFilter.filterByUserId(response);
-
-      return filteredResponse.map((json) => Transacao.fromJson(json)).toList();
-    } catch (e) {
-      print('ERRO ao buscar todas as transações: $e');
-      return []; // Retorna lista vazia em caso de erro
+      throw Exception('Erro ao atualizar transação: $e');
     }
   }
 }

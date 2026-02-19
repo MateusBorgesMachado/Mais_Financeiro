@@ -7,7 +7,7 @@ import 'package:mais_financeiro/services/auth_service.dart';
 class BancoForm extends StatefulWidget {
   final Future<void> Function(Banco) onBancoAdicionado;
 
-  const BancoForm({required this.onBancoAdicionado});
+  const BancoForm({super.key, required this.onBancoAdicionado});
 
   @override
   BancoFormScreenState createState() => BancoFormScreenState();
@@ -38,8 +38,8 @@ class BancoFormScreenState extends State<BancoForm> {
   final TextEditingController nomeController = TextEditingController();
   bool fisico = true;
 
-  get check01 => false;
-  get check02 => false;
+  bool get check01 => false;
+  bool get check02 => false;
 
   // Método para fazer parse de valor monetário
   double _parseValorMonetario(String valor) {
