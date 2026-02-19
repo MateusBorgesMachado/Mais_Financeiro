@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:crypto/crypto.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 import '../../user.dart';
 import 'supabase_service.dart';
 
@@ -13,200 +13,133 @@ class AuthService {
 
   AuthService._();
 
-  User? _currentUser;
-  User? get currentUser => _currentUser;
+  Usuario? _currentUser;
+  Usuario? get currentUser => _currentUser;
 
   static const String _userKey = 'current_user';
 
-  // Hash da senha usando SHA-256
-  String _hashPassword(String password) {
-    var bytes = utf8.encode(password);
-    var digest = sha256.convert(bytes);
-    return digest.toString();
-  }
-
-  // Salvar usuário logado no SharedPreferences
-  Future<void> _saveUser(User user) async {
+  // Salvar usuário no SharedPreferences
+  Future<void> _saveUser(Usuario user) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_userKey, jsonEncode(user.toMap()));
     _currentUser = user;
   }
 
-  // Carregar usuário logado do SharedPreferences
-  Future<User?> loadSavedUser() async {
+  // Carregar usuário salvo ao abrir o app
+  Future<Usuario?> loadSavedUser() async {
     final prefs = await SharedPreferences.getInstance();
     final userJson = prefs.getString(_userKey);
 
-    if (userJson != null) {
+    final session = SupabaseService.client.auth.currentSession;
+
+    if (userJson != null && session != null) {
       try {
         final userMap = jsonDecode(userJson);
-        _currentUser = User.fromMap(userMap);
+        _currentUser = Usuario.fromMap(userMap);
         return _currentUser;
       } catch (e) {
         print('Erro ao carregar usuário salvo: $e');
-        await clearSavedUser(); // Limpa dados corrompidos
+        await clearSavedUser();
       }
+    } else {
+      await clearSavedUser();
     }
-
     return null;
   }
 
-  // Limpar usuário salvo
+  // Limpar usuário salvo (logout)
   Future<void> clearSavedUser() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_userKey);
+    await SupabaseService.client.auth.signOut();
     _currentUser = null;
   }
 
-  // Cadastrar novo usuário
-  Future<User> register({
+  // --- REGISTRO ---
+  Future<Usuario> register({
     required String nome,
     required String email,
     required String senha,
   }) async {
     try {
-      // Verificar se o email já existe
-      final existingUsers = await SupabaseService.client
-          .from('usuarios')
-          .select()
-          .eq('email', email.toLowerCase());
+      print("Criando conta para: '${email.trim()}'");
 
-      if (existingUsers.isNotEmpty) {
-        throw Exception('Este email já está em uso');
-      }
-
-      // Criar novo usuário com senha hasheada
-      final senhaHash = _hashPassword(senha);
-      print('DEBUG CADASTRO: Email: ${email.toLowerCase().trim()}');
-      print('DEBUG CADASTRO: Hash da senha: $senhaHash');
-
-      final user = User(
-        nome: nome.trim(),
-        email: email.toLowerCase().trim(),
-        senha: senhaHash,
+      // 1. Cria no Auth e envia o NOME (O Gatilho do banco vai fazer o resto!)
+      final response = await SupabaseService.client.auth.signUp(
+        email: email.trim(),
+        password: senha,
+        data: {'nome': nome.trim()},
       );
 
-      // Inserir no banco de dados
-      await SupabaseService.client.from('usuarios').insert(user.toMap());
+      if (response.user == null) {
+        throw Exception('Erro de conexão.');
+      }
 
-      // Salvar usuário logado
-      await _saveUser(user);
+      // 2. Apenas salva no celular (Cache) para manter o login
+      final newUser = Usuario(
+        id: response.user!.id,
+        nome: nome.trim(),
+        email: email.trim().toLowerCase(),
+      );
 
-      return user;
+      await _saveUser(newUser);
+      return newUser;
     } catch (e) {
-      throw Exception('Erro ao cadastrar usuário: $e');
+      if (e.toString().contains('already registered')) {
+        throw Exception('Este e-mail já está cadastrado.');
+      }
+      throw Exception('Erro ao cadastrar: $e');
     }
   }
 
-  // Fazer login
-  Future<User> login({required String email, required String senha}) async {
+  // --- LOGIN ---
+  Future<Usuario> login({required String email, required String senha}) async {
     try {
-      print('DEBUG LOGIN: Tentando fazer login com email: $email');
+      final response = await SupabaseService.client.auth.signInWithPassword(
+        email: email.trim(),
+        password: senha,
+      );
 
-      // Buscar usuário por email
-      final emailLower = email.toLowerCase().trim();
-      print('DEBUG LOGIN: Buscando usuário com email normalizado: $emailLower');
+      if (response.user == null) throw Exception('Login falhou.');
 
-      final response = await SupabaseService.client
+      // Busca dados extras na tabela usuarios
+      final dadosExtras = await SupabaseService.client
           .from('usuarios')
           .select()
-          .eq('email', emailLower)
+          .eq('id', response.user!.id)
           .maybeSingle();
 
-      print('DEBUG LOGIN: Resposta do Supabase: $response');
-
-      if (response == null) {
-        print('DEBUG LOGIN: Nenhum usuário encontrado com este email');
-        throw Exception('Email não encontrado');
+      String nomeFinal = "Usuário";
+      if (dadosExtras != null && dadosExtras['nome'] != null) {
+        nomeFinal = dadosExtras['nome'];
       }
 
-      print(
-        'DEBUG LOGIN: Usuário encontrado: ${response['nome']} (${response['email']})',
+      final user = Usuario(
+        id: response.user!.id,
+        nome: nomeFinal,
+        email: email.trim(),
       );
-      final user = User.fromMap(response);
 
-      // Verificar senha
-      final senhaHash = _hashPassword(senha);
-      print('DEBUG LOGIN: Hash da senha fornecida: $senhaHash');
-      print('DEBUG LOGIN: Hash da senha no BD: ${user.senha}');
-
-      if (user.senha != senhaHash) {
-        print('DEBUG LOGIN: Senhas não coincidem!');
-        throw Exception('Senha incorreta');
-      }
-
-      print('DEBUG LOGIN: Login bem-sucedido!');
-      // Salvar usuário logado
       await _saveUser(user);
-
       return user;
+    } on supabase.AuthException catch (e) {
+      throw Exception(e.message);
     } catch (e) {
-      print('DEBUG LOGIN: Erro durante login: $e');
       throw Exception('Erro ao fazer login: $e');
     }
   }
 
-  // Logout
-  Future<void> logout() async {
-    await clearSavedUser();
-  }
-
-  // Verificar se há usuário logado
   bool get isLoggedIn => _currentUser != null;
 
-  // Atualizar dados do usuário
-  Future<User> updateUser({
-    String? nome,
-    String? email,
-    String? novaSenha,
-  }) async {
-    if (_currentUser == null) {
-      throw Exception('Usuário não está logado');
-    }
-
-    try {
-      Map<String, dynamic> updates = {};
-
-      if (nome != null && nome.trim().isNotEmpty) {
-        updates['nome'] = nome.trim();
-      }
-
-      if (email != null && email.trim().isNotEmpty) {
-        updates['email'] = email.toLowerCase().trim();
-      }
-
-      if (novaSenha != null && novaSenha.isNotEmpty) {
-        updates['senha'] = _hashPassword(novaSenha);
-      }
-
-      if (updates.isEmpty) {
-        return _currentUser!;
-      }
-
-      // Atualizar no banco de dados
-      final response = await SupabaseService.client
-          .from('usuarios')
-          .update(updates)
-          .eq('id', _currentUser!.id)
-          .select()
-          .single();
-
-      final updatedUser = User.fromMap(response);
-      await _saveUser(updatedUser);
-
-      return updatedUser;
-    } catch (e) {
-      throw Exception('Erro ao atualizar usuário: $e');
-    }
-  }
-
-  // Validar email
   bool isValidEmail(String email) {
     return RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email);
   }
 
-  // Validar senha (mínimo 6 caracteres)
   bool isValidPassword(String password) {
     return password.length >= 6;
+  }
+
+  Future<void> logout() async {
+    await clearSavedUser();
   }
 }

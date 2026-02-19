@@ -1,16 +1,28 @@
 import 'package:flutter/material.dart';
-import '../../services/auth_service.dart';
+import 'package:flutter/services.dart';
+import 'package:mais_financeiro/services/purchase_service.dart';
+import '../../../services/auth_service.dart';
 import 'register_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
   @override
   _LoginScreenState createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _senhaController = TextEditingController();
+  bool _isResettingPassword = false;
 
   bool _obscurePassword = true;
   bool _isLoading = false;
@@ -21,6 +33,40 @@ class _LoginScreenState extends State<LoginScreen> {
     _emailController.dispose();
     _senhaController.dispose();
     super.dispose();
+  }
+
+  // Função
+  Future<void> solicitarRecuperacaoSenha(String email) async {
+    setState(() {
+      _isResettingPassword = true;
+    });
+
+    try {
+      await Supabase.instance.client.auth.resetPasswordForEmail(
+        email,
+        // Redireciona para a rota que vamos criar no React
+        redirectTo: 'https://web-financeiro-ten.vercel.app/reset-password',
+      );
+
+      // Mostre um feedback visual (ex: SnackBar)
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Link de recuperação enviado para o seu e-mail!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao enviar link: $error'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _handleLogin() async {
@@ -41,6 +87,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (mounted) {
         // Navegar para a tela principal e remover todas as rotas anteriores
+
+        PurchaseService.login();
+
         Navigator.of(
           context,
         ).pushNamedAndRemoveUntil('/home', (route) => false);
@@ -226,6 +275,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         height: 50,
                         child: ElevatedButton(
                           onPressed: _isLoading ? null : _handleLogin,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: corPrincipal,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
                           child: _isLoading
                               ? SizedBox(
                                   width: 20,
@@ -245,15 +300,33 @@ class _LoginScreenState extends State<LoginScreen> {
                                     color: Colors.white,
                                   ),
                                 ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: corPrincipal,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
                         ),
                       ),
                       SizedBox(height: 24),
+                      // Esqueci minha senha
+                      TextButton(
+                        onPressed: _isResettingPassword
+                            ? null
+                            : () {
+                                if (_emailController.text.trim().isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Por favor, insira seu email para recuperação.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                solicitarRecuperacaoSenha(
+                                  _emailController.text.trim(),
+                                );
+                              },
+                        child: Text(
+                          'Esqueci minha senha',
+                          style: TextStyle(color: corPrincipal),
+                        ),
+                      ),
 
                       // Divisor
                       Row(
@@ -277,18 +350,18 @@ class _LoginScreenState extends State<LoginScreen> {
                         height: 50,
                         child: OutlinedButton(
                           onPressed: _isLoading ? null : _navigateToRegister,
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: corPrincipal, width: 2),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
                           child: Text(
                             'Criar Nova Conta',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                               color: corPrincipal,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(color: corPrincipal, width: 2),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
                             ),
                           ),
                         ),

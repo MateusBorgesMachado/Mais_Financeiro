@@ -1,75 +1,54 @@
-import 'package:uuid/uuid.dart';
-
 class Transacao {
-  //atributos
-  String id;
-  String descricao;
+  final String id;
+  final String descricao;
   double valor;
-  DateTime data;
-  bool entrada; //true = entrada, false = saída
-  String bancoId; // ID do banco ao qual pertence
-  String userId; // ID do usuário proprietário
+  final bool entrada;
+  final DateTime data;
+  final String bancoId;
+  final String userId;
 
-  //construtor
   Transacao({
-    String? id,
+    this.id = '',
     required this.descricao,
     required this.valor,
+    required this.entrada,
     DateTime? data,
-    this.entrada = true,
     required this.bancoId,
     required this.userId,
-  }) :
-    id = id ?? const Uuid().v4(),
-    data = data ?? DateTime.now();
+  }) : data = data ?? DateTime.now();
 
-  // Métodos de serialização para Supabase
-  Map<String, dynamic> toJson() {
+  // Converte DO Banco de Dados PARA o App
+  factory Transacao.fromMap(Map<String, dynamic> map) {
+    return Transacao(
+      id: map['id']?.toString() ?? '',
+      descricao: map['descricao'] ?? '',
+      valor: double.tryParse(map['valor'].toString()) ?? 0.0,
+      entrada: map['entrada'] ?? true,
+      data: map['data'] != null ? DateTime.parse(map['data']) : DateTime.now(),
+      bancoId: map['banco_id'] ?? '',
+      userId: map['user_id'] ?? '',
+    );
+  }
+
+  // Converte DO App PARA o Banco de Dados
+  Map<String, dynamic> toMap() {
     return {
-      'id': id,
       'descricao': descricao,
       'valor': valor,
-      'data': data.toIso8601String(),
       'entrada': entrada,
+      'data': data.toIso8601String(),
       'banco_id': bancoId,
       'user_id': userId,
     };
   }
 
-  factory Transacao.fromJson(Map<String, dynamic> json) {
-    // Parse seguro do valor
-    double valorParsed = 0.0;
-    try {
-      if (json['valor'] is int) {
-        valorParsed = json['valor'].toDouble();
-      } else if (json['valor'] is double) {
-        valorParsed = json['valor'];
-      } else if (json['valor'] is String) {
-        valorParsed = double.tryParse(json['valor']) ?? 0.0;
-      }
-    } catch (e) {
-      print('ERRO ao fazer parse do valor: ${json['valor']} - $e');
-      valorParsed = 0.0;
-    }
-    
-    return Transacao(
-      id: json['id'],
-      descricao: json['descricao'],
-      valor: valorParsed,
-      data: DateTime.parse(json['data']),
-      entrada: json['entrada'] ?? true,
-      bancoId: json['banco_id'],
-      userId: json['user_id'] ?? '',
-    );
-  }
-
-  // Método para copiar com modificações
+  // Método útil para clonar e editar
   Transacao copyWith({
     String? id,
     String? descricao,
     double? valor,
-    DateTime? data,
     bool? entrada,
+    DateTime? data,
     String? bancoId,
     String? userId,
   }) {
@@ -77,11 +56,10 @@ class Transacao {
       id: id ?? this.id,
       descricao: descricao ?? this.descricao,
       valor: valor ?? this.valor,
-      data: data ?? this.data,
       entrada: entrada ?? this.entrada,
+      data: data ?? this.data,
       bancoId: bancoId ?? this.bancoId,
       userId: userId ?? this.userId,
     );
   }
 }
-
