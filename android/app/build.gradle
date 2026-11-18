@@ -66,6 +66,13 @@ android {
      }
 
     buildTypes {
+        debug {
+            // A Play Store só devolve o produto se a assinatura for a mesma
+            // da faixa de teste. O debug padrão usa outra chave.
+            if (keystoreProperties['storeFile']) {
+                signingConfig signingConfigs.release
+            }
+        }
         release {
             minifyEnabled false
             shrinkResources false

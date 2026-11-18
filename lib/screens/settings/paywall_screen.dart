@@ -11,6 +11,7 @@ class PaywallScreen extends StatefulWidget {
 
 class _PaywallScreenState extends State<PaywallScreen> {
   Package? _lifetimePackage;
+  String? _offerProblem;
   bool _isLoading = true;
   bool _isPurchasing = false;
 
@@ -21,13 +22,18 @@ class _PaywallScreenState extends State<PaywallScreen> {
   }
 
   Future<void> _loadOffering() async {
+    if (mounted && !_isLoading) {
+      setState(() => _isLoading = true);
+    }
     try {
-      final packages = await PurchaseService.fetchOffers();
+      final offer = await PurchaseService.fetchOffers();
+      final packages = offer.packages;
 
       if (packages.isEmpty) {
         if (mounted) {
           setState(() {
             _lifetimePackage = null;
+            _offerProblem = offer.problem;
             _isLoading = false;
           });
         }
@@ -43,6 +49,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       if (mounted) {
         setState(() {
           _lifetimePackage = package;
+          _offerProblem = null;
           _isLoading = false;
         });
       }
@@ -50,6 +57,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       debugPrint('Erro no Paywall: $e');
       if (mounted) {
         setState(() {
+          _offerProblem = 'Não foi possível carregar a oferta. $e';
           _isLoading = false;
         });
       }
@@ -136,9 +144,18 @@ class _PaywallScreenState extends State<PaywallScreen> {
           _isLoading
               ? CircularProgressIndicator(color: Colors.green)
               : _lifetimePackage == null
-              ? Text(
-                  "Oferta indisponível no momento",
-                  style: TextStyle(color: Colors.red),
+              ? Column(
+                  children: [
+                    Text(
+                      _offerProblem ?? "Oferta indisponível no momento",
+                      style: TextStyle(color: Colors.red.shade700, height: 1.35),
+                      textAlign: TextAlign.center,
+                    ),
+                    TextButton(
+                      onPressed: _loadOffering,
+                      child: const Text("Tentar novamente"),
+                    ),
+                  ],
                 )
               : SizedBox(
                   width: double.infinity,
