@@ -1,141 +1,96 @@
+# +Financeiro
 
-# ➕ Financeiro App
+Aplicativo Flutter para controle pessoal de contas e transações. O login fica no Neon Auth. Bancos, transações e convites ficam no Postgres do Neon, acessados pela Data API. O premium vitalício é vendido pelo RevenueCat.
 
-Um aplicativo de gerenciamento financeiro pessoal construído com **Flutter** e **Supabase**. Permite aos usuários controlar suas finanças, gerenciar múltiplas contas bancárias (físicas e digitais) e registrar transações de entrada e saída de forma simples e intuitiva.
+## O que o app faz
 
-## ✨ Funcionalidades Principais
+- Cadastro, login e pedido de redefinição de senha.
+- Contas com nome, saldo inicial, tipo físico ou digital, e exclusão.
+- Lançamentos de entrada e saída, com extrato.
+- Convite familiar por e-mail. O convidado aceita ou recusa. Com o convite aceito, ele lê as contas e os lançamentos do dono e pode incluir os próprios lançamentos.
+- Paywall do plano vitalício. O compartilhamento só é gravado para quem está marcado como premium no banco.
+- Exclusão da conta, com senha, pelo menu da tela inicial.
 
-- 🔐 **Autenticação de Usuário**: Sistema seguro de login e logout para proteger os dados financeiros.
-- 🏦 **Gerenciamento de Contas (Bancos)**: Adicione, visualize e remova múltiplas contas. Diferencie entre contas físicas (carteira) e digitais.
-- 📊 **Visão Geral do Saldo**: Tenha uma visão consolidada do seu saldo total somando todas as contas cadastradas.
-- 💸 **Registro de Transações**: Adicione facilmente transações de entrada (receitas) ou saída (despesas) para cada conta.
-- 📈 **Relatórios de Transações**: Visualize um extrato completo de todas as transações de uma conta específica ou de todas as contas juntas.
-- 🔄 **Atualização em Tempo Real**: Recarregue os dados a qualquer momento para ter as informações mais recentes.
-- 📱 **Interface Limpa e Moderna**: Uma UI construída com Material Design, focada na usabilidade e clareza das informações.
+Valores são centavos inteiros. `123456` é R$ 1.234,56. O saldo inicial da conta não entra de novo como lançamento: o saldo atual soma o inicial com as transações, usando o tipo entrada ou saída.
 
----
+## Como rodar
 
-## 🚀 Tecnologias Utilizadas
+Requisitos: Flutter 3.47 ou compatível, e um projeto Neon com Auth e Data API ligados na branch.
 
-- **Frontend**: [Flutter](https://flutter.dev/)
-- **Backend & Banco de Dados**: [Supabase](https://supabase.io/)
-- **Linguagem**: [Dart](https://dart.dev/)
-- **Formatação de Moeda**: [intl package](https://pub.dev/packages/intl)
+```sh
+flutter pub get
+flutter run
+```
 
----
+As URLs padrão estão em `lib/config/neon_config.dart`. Para outro projeto:
 
-## ⚙️ Começando
+```sh
+flutter run ^
+  --dart-define=NEON_AUTH_URL=https://SEU-PROJETO.neonauth.../neondb/auth ^
+  --dart-define=NEON_DATA_API_URL=https://SEU-PROJETO.apirest.../neondb/rest/v1 ^
+  --dart-define=NEON_ORIGIN=http://localhost:3000 ^
+  --dart-define=NEON_RESET_REDIRECT=https://seu-site/reset-password
+```
 
-Para rodar este projeto localmente, siga os passos abaixo.
+`NEON_ORIGIN` precisa estar nos trusted origins do Neon Auth. O app envia esse valor no header `Origin`. A URL da Data API pode vir com ou sem `/rest/v1`.
 
-### Pré-requisitos
+No Android de release, `android/app/build.gradle` assina com `android/key.properties`. A chave da App Store em `lib/services/purchase_service.dart` ainda é um placeholder. O entitlement do RevenueCat é `financeiro_premium_lifetime`.
 
-- [Flutter SDK](https://flutter.dev/docs/get-started/install) instalado.
-- Uma conta gratuita no [Supabase](https://supabase.com/).
+## Banco
 
-### Instalação e Configuração
+Rode `neon/001_schema.sql` no SQL Editor depois de ativar o Neon Auth e a Data API. O script pode ser executado de novo. Ele cria ou renomeia as tabelas antigas em português, liga RLS e recria as políticas.
 
-1.  **Clone o repositório:**
+Tabelas em `public`:
 
-    ```sh
-    git clone https://github.com/seu-usuario/seu-repositorio.git
-    cd seu-repositorio
-    ```
+| Tabela | Papel |
+|---|---|
+| `banks` | Conta. `balance` é o saldo inicial em centavos. |
+| `transactions` | Lançamento. `amount` é o valor em centavos. `is_income` define entrada ou saída. |
+| `shares` | Convite. Status `pending`, `accepted` ou `declined`. Um par dono + e-mail é único. |
 
-2.  **Instale as dependências do Flutter:**
+`private.entitlements` guarda o premium. O app não escreve nessa tabela. Quem compra no RevenueCat só passa a convidar depois deste insert:
 
-    ```sh
-    flutter pub get
-    ```
+```sql
+insert into private.entitlements (user_id, premium)
+values ('USER_ID', true)
+on conflict (user_id) do update
+set premium = true, updated_at = now();
+```
 
-3.  **Configure o Supabase:**
+Regras de acesso:
 
-    - Crie um novo projeto no seu painel do Supabase.
+- Cada usuário lê e altera as próprias contas.
+- Um lançamento só entra numa conta do próprio usuário, ou numa conta cujo dono o convidou e ele aceitou.
+- O dono do convite não muda. O convidado só altera um convite `pending` para `accepted` ou `declined`.
+- Inserir ou reabrir um convite exige premium.
 
-    - Dentro do seu projeto Supabase, vá para o **SQL Editor** e execute os scripts abaixo para criar as tabelas necessárias:
+Se o banco ainda tiver `balance` ou `amount` como `double precision`, rode o script antes de abrir esta versão do app. A conversão multiplica o valor antigo por 100 uma única vez. Rodar o script depois que o app novo já gravou centavos na coluna antiga multiplica esses centavos de novo.
 
-      ```sql
-      -- Tabela para os Bancos/Contas
-      CREATE TABLE bancos (
-        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-        user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
-        nome TEXT NOT NULL,
-        saldo DOUBLE PRECISION NOT NULL,
-        fisico BOOLEAN NOT NULL DEFAULT TRUE,
-        ativo BOOLEAN NOT NULL DEFAULT TRUE,
-        created_at TIMESTAMPTZ DEFAULT NOW()
-      );
+Excluir a conta chama `POST /delete-user` com a senha e, em seguida, apaga convites, lançamentos e contas. O Neon Auth precisa aceitar essa rota. Se responder 404, a exclusão está desligada e os dados permanecem.
 
-      -- Tabela para as Transações
-      CREATE TABLE transacoes (
-        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-        user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
-        banco_id UUID REFERENCES bancos(id) ON DELETE CASCADE,
-        descricao TEXT NOT NULL,
-        valor DOUBLE PRECISION NOT NULL,
-        entrada BOOLEAN NOT NULL,
-        data TIMESTAMPTZ DEFAULT NOW(),
-        created_at TIMESTAMPTZ DEFAULT NOW()
-      );
-      ```
+A sessão (JWT, cookie e usuário) fica no armazenamento criptografado do aparelho. Uma sessão antiga do `SharedPreferences` é copiada para lá no próximo acesso.
 
-    - No seu projeto Flutter, crie o arquivo `lib/config/supabase_config.dart`.
-
-    - Copie e cole o seguinte conteúdo no arquivo, substituindo com as suas credenciais do Supabase (que você pode encontrar em _Project Settings_ \> _API_):
-
-      ```dart
-      // lib/config/supabase_config.dart
-
-      class SupabaseConfig {
-        // Mude para 'true' após configurar as credenciais abaixo
-        static const bool isConfigured = true;
-
-        static const String supabaseUrl = 'SUA_URL_DO_SUPABASE';
-        static const String supabaseAnonKey = 'SUA_ANON_KEY_DO_SUPABASE';
-      }
-      ```
-
-      > ⚠️ **Importante**: Lembre-se de adicionar `lib/config/supabase_config.dart` ao seu arquivo `.gitignore` para não expor suas chaves secretas.
-
-4.  **Rode o aplicativo:**
-
-    ```sh
-    flutter run
-    ```
-
----
-
-## 📂 Estrutura do Projeto
-
-O projeto é organizado da seguinte forma para manter o código limpo e escalável:
+## Código
 
 ```
 lib/
-├── config/
-│   └── supabase_config.dart    # Configuração das credenciais do Supabase
-├── models/
-│   ├── banco.dart              # Modelo de dados para Banco
-│   ├── transacao.dart          # Modelo de dados para Transacao
-│   └── user.dart               # Modelo de dados para User
-├── repositories/
-│   └── banco_repository.dart   # Lógica de acesso aos dados (Supabase)
-├── screens/
-│   ├── login_screen.dart       # Tela de login e autenticação
-│   └── ...                     # Outras telas (formulários, listas)
-├── services/
-│   ├── auth_service.dart       # Serviço para gerenciar autenticação
-│   └── supabase_service.dart   # Serviço para inicializar o cliente Supabase
-└── main.dart                   # Ponto de entrada do aplicativo, rotas e tema
+├── config/neon_config.dart          URLs e origem
+├── models/                          Bank, Transaction, Share, AppUser
+├── money.dart                       centavos e formato R$
+├── repositories/                    Data API
+├── services/                        Neon Auth, compras, sessão
+├── screens/login/                   entrada, cadastro e sessão salva
+├── screens/home/                    contas, lançamentos e extrato
+├── screens/settings/                convites e paywall
+└── main.dart                        rotas /  /login  /home  /sharing
 ```
 
----
+`AuthWrapper` restaura a sessão e abre a home ou o login. A home carrega as contas ativas e os convites recebidos.
 
-## 🤝 Contribuições
+## Testes
 
-Contribuições são bem-vindas\! Se você tem alguma ideia para melhorar o projeto, sinta-se à vontade para abrir uma _issue_ ou enviar um _pull request_.
+```sh
+flutter test
+```
 
-1.  Faça um _fork_ do projeto.
-2.  Crie uma nova _branch_ (`git checkout -b feature/minha-feature`).
-3.  Faça o _commit_ das suas alterações (`git commit -m 'Adiciona minha-feature'`).
-4.  Faça o _push_ para a _branch_ (`git push origin feature/minha-feature`).
-5.  Abra um _Pull Request_.
+Os testes cobrem centavos, saldo, decisão de convite, e-mail, senha, expiração do JWT, formato da URL do Neon e o login com campos vazios.

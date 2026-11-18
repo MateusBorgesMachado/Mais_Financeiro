@@ -32,14 +32,15 @@ if (keystorePropertiesFile.exists()) {
 android {
     namespace "com.borges.mais_financeiro"
     compileSdk 36
+    ndkVersion "28.2.13676358"
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     kotlinOptions {
-        jvmTarget = '1.8'
+        jvmTarget = '17'
     }
 
     sourceSets {
@@ -65,21 +66,20 @@ android {
      }
 
     buildTypes {
-    release {
-        minifyEnabled false 
-        shrinkResources false
-        signingConfig signingConfigs.release
-    }
-
-
-    configurations.all {
-        resolutionStrategy {
-            force "androidx.browser:browser:1.8.0"
-            force "androidx.core:core-ktx:1.15.0"
-            force "androidx.core:core:1.15.0"
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
         }
     }
 }
+
+configurations.all {
+    resolutionStrategy {
+        force "androidx.browser:browser:1.8.0"
+        force "androidx.core:core-ktx:1.15.0"
+        force "androidx.core:core:1.15.0"
+    }
 }
 
 flutter {

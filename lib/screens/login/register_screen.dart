@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-import '../../../services/auth_service.dart';
+import '../../services/auth_service.dart';
 import 'package:flutter/services.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
   @override
-  _RegisterScreenState createState() => _RegisterScreenState();
+  State<RegisterScreen> createState() => _RegisterScreenState();
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
@@ -17,10 +17,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   final _formKey = GlobalKey<FormState>();
-  final _nomeController = TextEditingController();
+  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
-  final _senhaController = TextEditingController();
-  final _confirmSenhaController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -29,10 +29,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   void dispose() {
-    _nomeController.dispose();
+    _nameController.dispose();
     _emailController.dispose();
-    _senhaController.dispose();
-    _confirmSenhaController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -41,7 +41,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
-    if (_senhaController.text != _confirmSenhaController.text) {
+    if (_passwordController.text != _confirmPasswordController.text) {
       setState(() {
         _errorMessage = 'As senhas não coincidem';
       });
@@ -55,13 +55,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     try {
       await AuthService.instance.register(
-        nome: _nomeController.text.trim(),
+        name: _nameController.text.trim(),
         email: _emailController.text.trim(),
-        senha: _senhaController.text,
+        password: _passwordController.text,
       );
 
       if (mounted) {
-        // Mostrar mensagem de sucesso
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Conta criada com sucesso!'),
@@ -69,7 +68,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         );
 
-        // Navegar para a tela principal e remover todas as rotas anteriores
         Navigator.of(
           context,
         ).pushNamedAndRemoveUntil('/home', (route) => false);
@@ -117,7 +115,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Ícone e título
                     Icon(Icons.person_add, size: 64, color: corPrincipal),
                     SizedBox(height: 16),
                     Text(
@@ -134,7 +131,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     SizedBox(height: 32),
 
-                    // Mensagem de erro
                     if (_errorMessage != null)
                       Container(
                         width: double.infinity,
@@ -163,9 +159,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                       ),
 
-                    // Campo de nome
                     TextFormField(
-                      controller: _nomeController,
+                      controller: _nameController,
                       textCapitalization: TextCapitalization.words,
                       maxLength: 25,
                       decoration: InputDecoration(
@@ -200,7 +195,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     SizedBox(height: 20),
 
-                    // Campo de email
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
@@ -236,9 +230,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     SizedBox(height: 20),
 
-                    // Campo de senha
                     TextFormField(
-                      controller: _senhaController,
+                      controller: _passwordController,
                       obscureText: _obscurePassword,
                       decoration: InputDecoration(
                         labelText: 'Senha',
@@ -285,9 +278,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     SizedBox(height: 20),
 
-                    // Campo de confirmar senha
                     TextFormField(
-                      controller: _confirmSenhaController,
+                      controller: _confirmPasswordController,
                       obscureText: _obscureConfirmPassword,
                       decoration: InputDecoration(
                         labelText: 'Confirmar Senha',
@@ -332,7 +324,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     SizedBox(height: 32),
 
-                    // Botão de cadastro
                     SizedBox(
                       width: double.infinity,
                       height: 50,
@@ -367,7 +358,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     SizedBox(height: 16),
 
-                    // Link para voltar ao login
                     TextButton(
                       onPressed: _isLoading
                           ? null

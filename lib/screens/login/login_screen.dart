@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mais_financeiro/services/purchase_service.dart';
-import '../../../services/auth_service.dart';
+import '../../services/auth_service.dart';
 import 'register_screen.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  _LoginScreenState createState() => _LoginScreenState();
+  State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
@@ -21,7 +20,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  final _senhaController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _isResettingPassword = false;
 
   bool _obscurePassword = true;
@@ -31,24 +30,18 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _emailController.dispose();
-    _senhaController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
-  // Função
   Future<void> solicitarRecuperacaoSenha(String email) async {
     setState(() {
       _isResettingPassword = true;
     });
 
     try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(
-        email,
-        // Redireciona para a rota que vamos criar no React
-        redirectTo: 'https://web-financeiro-ten.vercel.app/reset-password',
-      );
+      await AuthService.instance.requestPasswordReset(email);
 
-      // Mostre um feedback visual (ex: SnackBar)
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -66,6 +59,12 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isResettingPassword = false;
+        });
+      }
     }
   }
 
@@ -82,11 +81,10 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await AuthService.instance.login(
         email: _emailController.text.trim(),
-        senha: _senhaController.text,
+        password: _passwordController.text,
       );
 
       if (mounted) {
-        // Navegar para a tela principal e remover todas as rotas anteriores
 
         PurchaseService.login();
 
@@ -135,7 +133,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Logo e título
                       Icon(
                         Icons.account_balance_wallet,
                         size: 64,
@@ -156,7 +153,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       SizedBox(height: 32),
 
-                      // Mensagem de erro
                       if (_errorMessage != null)
                         Container(
                           width: double.infinity,
@@ -185,7 +181,6 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
 
-                      // Campo de email
                       TextFormField(
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
@@ -223,9 +218,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       SizedBox(height: 20),
 
-                      // Campo de senha
                       TextFormField(
-                        controller: _senhaController,
+                        controller: _passwordController,
                         obscureText: _obscurePassword,
                         decoration: InputDecoration(
                           labelText: 'Senha',
@@ -269,7 +263,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       SizedBox(height: 32),
 
-                      // Botão de login
                       SizedBox(
                         width: double.infinity,
                         height: 50,
@@ -303,7 +296,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       SizedBox(height: 24),
-                      // Esqueci minha senha
                       TextButton(
                         onPressed: _isResettingPassword
                             ? null
@@ -328,7 +320,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
 
-                      // Divisor
                       Row(
                         children: [
                           Expanded(child: Divider(color: Colors.grey[400])),
@@ -344,7 +335,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       SizedBox(height: 24),
 
-                      // Botão de cadastro
                       SizedBox(
                         width: double.infinity,
                         height: 50,

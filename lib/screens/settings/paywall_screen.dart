@@ -3,8 +3,10 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:mais_financeiro/services/purchase_service.dart';
 
 class PaywallScreen extends StatefulWidget {
+  const PaywallScreen({super.key});
+
   @override
-  _PaywallScreenState createState() => _PaywallScreenState();
+  State<PaywallScreen> createState() => _PaywallScreenState();
 }
 
 class _PaywallScreenState extends State<PaywallScreen> {
@@ -23,7 +25,6 @@ class _PaywallScreenState extends State<PaywallScreen> {
       final packages = await PurchaseService.fetchOffers();
 
       if (packages.isEmpty) {
-        // Se a lista estiver vazia, para o carregamento e avisa
         if (mounted) {
           setState(() {
             _lifetimePackage = null;
@@ -33,11 +34,10 @@ class _PaywallScreenState extends State<PaywallScreen> {
         return;
       }
 
-      // Tenta encontrar o pacote vitalício (ou pega o primeiro disponível)
       final package = packages.firstWhere(
         (p) => p.packageType == PackageType.lifetime,
         orElse: () =>
-            packages.first, // Agora é seguro pois checamos isEmpty antes
+            packages.first,
       );
 
       if (mounted) {
@@ -47,7 +47,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
         });
       }
     } catch (e) {
-      print("Erro no Paywall: $e");
+      debugPrint('Erro no Paywall: $e');
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -81,7 +81,6 @@ class _PaywallScreenState extends State<PaywallScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Ícone de destaque
           Container(
             padding: EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -118,7 +117,6 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
           SizedBox(height: 24),
 
-          // Lista de Benefícios
           _buildBenefit(
             Icons.all_inclusive,
             "Acesso Vitalício (Sem mensalidades)",
@@ -127,7 +125,6 @@ class _PaywallScreenState extends State<PaywallScreen> {
             Icons.family_restroom,
             "Compartilhamento Familiar Ilimitado",
           ),
-          // ✅ AQUI ESTÁ A NOVA LINHA:
           _buildBenefit(
             Icons.dashboard_customize,
             "Acesso à Versão Web com Dashboards",
@@ -136,7 +133,6 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
           SizedBox(height: 32),
 
-          // Botão de Compra
           _isLoading
               ? CircularProgressIndicator(color: Colors.green)
               : _lifetimePackage == null
@@ -183,6 +179,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
           TextButton(
             onPressed: () async {
               await Purchases.restorePurchases();
+              if (!context.mounted) return;
               Navigator.pop(context);
             },
             child: Text(

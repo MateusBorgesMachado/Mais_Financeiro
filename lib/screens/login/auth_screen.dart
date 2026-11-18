@@ -1,20 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mais_financeiro/models/app_user.dart';
 import 'package:mais_financeiro/screens/home/home_screen.dart';
 import 'package:mais_financeiro/screens/login/login_screen.dart';
 import 'package:mais_financeiro/services/auth_service.dart';
-import 'package:mais_financeiro/user.dart'; // <--- Import correto
+import 'package:mais_financeiro/services/purchase_service.dart';
 
 class AuthWrapper extends StatefulWidget {
   const AuthWrapper({super.key});
 
   @override
-  AuthWrapperState createState() => AuthWrapperState();
+  State<AuthWrapper> createState() => _AuthWrapperState();
 }
 
-class AuthWrapperState extends State<AuthWrapper> {
+class _AuthWrapperState extends State<AuthWrapper> {
   bool isLoading = true;
-  Usuario? currentUser;
+  AppUser? currentUser;
 
   @override
   void initState() {
@@ -23,10 +24,12 @@ class AuthWrapperState extends State<AuthWrapper> {
     checkAuthStatus();
   }
 
-  // Verifica se o usuário está logado e atualiza o estado
   Future<void> checkAuthStatus() async {
     try {
       final user = await AuthService.instance.loadSavedUser();
+      if (user != null) {
+        await PurchaseService.login();
+      }
       if (mounted) {
         setState(() {
           currentUser = user;
@@ -34,7 +37,7 @@ class AuthWrapperState extends State<AuthWrapper> {
         });
       }
     } catch (e) {
-      print('Erro ao verificar status: $e');
+      debugPrint('Erro ao verificar status: $e');
       if (mounted) {
         setState(() => isLoading = false);
       }
@@ -50,6 +53,6 @@ class AuthWrapperState extends State<AuthWrapper> {
       );
     }
 
-    return currentUser != null ? ListaScreen() : LoginScreen();
+    return currentUser != null ? const HomeScreen() : const LoginScreen();
   }
 }

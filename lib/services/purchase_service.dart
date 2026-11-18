@@ -1,10 +1,11 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:mais_financeiro/services/auth_service.dart';
 
 class PurchaseService {
-  static const _googleApiKey = 'goog_vURmLBofLLDVOvFdTgPcEgvZGPF'; // Sua chave
+  static const _googleApiKey = 'goog_vURmLBofLLDVOvFdTgPcEgvZGPF';
   static const _appleApiKey = 'appl_sua_chave_aqui';
 
   static const String entitlementId = 'financeiro_premium_lifetime';
@@ -31,21 +32,17 @@ class PurchaseService {
     }
   }
 
-  /// Verifica se é Premium (Vitalício)
   static Future<bool> isPremium() async {
     try {
       CustomerInfo customerInfo = await Purchases.getCustomerInfo();
       return customerInfo.entitlements.all[entitlementId]?.isActive ?? false;
     } on PlatformException catch (e) {
-      print("Erro ao verificar premium: $e");
+      debugPrint('Erro ao verificar premium: $e');
       return false;
     }
   }
 
-  // Retorna o limite de compartilhamento
-  // 0 = Grátis (Bloqueado)
-  // 999 = Premium Vitalício (Liberado)
-  static Future<int> getLimiteCompartilhamento() async {
+  static Future<int> sharingLimit() async {
     bool premium = await isPremium();
     return premium ? 999 : 0;
   }
@@ -71,7 +68,7 @@ class PurchaseService {
     } on PlatformException catch (e) {
       var errorCode = PurchasesErrorHelper.getErrorCode(e);
       if (errorCode != PurchasesErrorCode.purchaseCancelledError) {
-        print("Erro na compra: $e");
+        debugPrint('Erro na compra: $e');
       }
       return false;
     }

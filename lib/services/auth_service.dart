@@ -1,8 +1,8 @@
-import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
-import '../../user.dart';
-import 'supabase_service.dart';
+import '../models/app_user.dart';
+import '../repositories/bank_repository.dart';
+import '../repositories/share_repository.dart';
+import '../validators.dart';
+import 'neon_auth_service.dart';
 
 class AuthService {
   static AuthService? _instance;
@@ -13,133 +13,46 @@ class AuthService {
 
   AuthService._();
 
-  Usuario? _currentUser;
-  Usuario? get currentUser => _currentUser;
+  NeonAuthService get _neon => NeonAuthService.instance;
 
-  static const String _userKey = 'current_user';
+  AppUser? get currentUser => _neon.currentUser;
 
-  // Salvar usuário no SharedPreferences
-  Future<void> _saveUser(Usuario user) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_userKey, jsonEncode(user.toMap()));
-    _currentUser = user;
-  }
+  bool get isLoggedIn => currentUser != null;
 
-  // Carregar usuário salvo ao abrir o app
-  Future<Usuario?> loadSavedUser() async {
-    final prefs = await SharedPreferences.getInstance();
-    final userJson = prefs.getString(_userKey);
+  Future<AppUser?> loadSavedUser() => _neon.loadSavedUser();
 
-    final session = SupabaseService.client.auth.currentSession;
-
-    if (userJson != null && session != null) {
-      try {
-        final userMap = jsonDecode(userJson);
-        _currentUser = Usuario.fromMap(userMap);
-        return _currentUser;
-      } catch (e) {
-        print('Erro ao carregar usuário salvo: $e');
-        await clearSavedUser();
-      }
-    } else {
-      await clearSavedUser();
-    }
-    return null;
-  }
-
-  // Limpar usuário salvo (logout)
-  Future<void> clearSavedUser() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_userKey);
-    await SupabaseService.client.auth.signOut();
-    _currentUser = null;
-  }
-
-  // --- REGISTRO ---
-  Future<Usuario> register({
-    required String nome,
+  Future<AppUser> register({
+    required String name,
     required String email,
-    required String senha,
-  }) async {
+    required String password,
+  }) {
+    return _neon.register(name: name, email: email, password: password);
+  }
+
+  Future<AppUser> login({required String email, required String password}) {
+    return _neon.login(email: email, password: password);
+  }
+
+  Future<void> requestPasswordReset(String email) {
+    return _neon.requestPasswordReset(email);
+  }
+
+  Future<void> logout() => _neon.logout();
+
+  Future<void> deleteAccount(String password) async {
+    if (currentUser == null) {
+      throw Exception('Usuário não logado.');
+    }
+    await _neon.deleteAuthUser(password);
     try {
-      print("Criando conta para: '${email.trim()}'");
-
-      // 1. Cria no Auth e envia o NOME (O Gatilho do banco vai fazer o resto!)
-      final response = await SupabaseService.client.auth.signUp(
-        email: email.trim(),
-        password: senha,
-        data: {'nome': nome.trim()},
-      );
-
-      if (response.user == null) {
-        throw Exception('Erro de conexão.');
-      }
-
-      // 2. Apenas salva no celular (Cache) para manter o login
-      final newUser = Usuario(
-        id: response.user!.id,
-        nome: nome.trim(),
-        email: email.trim().toLowerCase(),
-      );
-
-      await _saveUser(newUser);
-      return newUser;
-    } catch (e) {
-      if (e.toString().contains('already registered')) {
-        throw Exception('Este e-mail já está cadastrado.');
-      }
-      throw Exception('Erro ao cadastrar: $e');
+      await ShareRepository().deleteAllForCurrentUser();
+      await BankRepository().deleteAllForCurrentUser();
+    } finally {
+      await logout();
     }
   }
 
-  // --- LOGIN ---
-  Future<Usuario> login({required String email, required String senha}) async {
-    try {
-      final response = await SupabaseService.client.auth.signInWithPassword(
-        email: email.trim(),
-        password: senha,
-      );
+  bool isValidEmail(String email) => isValidEmailAddress(email);
 
-      if (response.user == null) throw Exception('Login falhou.');
-
-      // Busca dados extras na tabela usuarios
-      final dadosExtras = await SupabaseService.client
-          .from('usuarios')
-          .select()
-          .eq('id', response.user!.id)
-          .maybeSingle();
-
-      String nomeFinal = "Usuário";
-      if (dadosExtras != null && dadosExtras['nome'] != null) {
-        nomeFinal = dadosExtras['nome'];
-      }
-
-      final user = Usuario(
-        id: response.user!.id,
-        nome: nomeFinal,
-        email: email.trim(),
-      );
-
-      await _saveUser(user);
-      return user;
-    } on supabase.AuthException catch (e) {
-      throw Exception(e.message);
-    } catch (e) {
-      throw Exception('Erro ao fazer login: $e');
-    }
-  }
-
-  bool get isLoggedIn => _currentUser != null;
-
-  bool isValidEmail(String email) {
-    return RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email);
-  }
-
-  bool isValidPassword(String password) {
-    return password.length >= 6;
-  }
-
-  Future<void> logout() async {
-    await clearSavedUser();
-  }
+  bool isValidPassword(String password) => isValidPasswordLength(password);
 }
