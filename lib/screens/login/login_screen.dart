@@ -86,8 +86,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (mounted) {
 
-        PurchaseService.login();
+        await PurchaseService.login();
 
+        if (!mounted) return;
         Navigator.of(
           context,
         ).pushNamedAndRemoveUntil('/home', (route) => false);

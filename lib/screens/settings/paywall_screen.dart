@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:purchases_flutter/purchases_flutter.dart';
+import 'package:purchases_flutter/purchases_flutter.dart' hide PurchaseResult;
 import 'package:mais_financeiro/services/purchase_service.dart';
 
 class PaywallScreen extends StatefulWidget {
@@ -40,16 +40,19 @@ class _PaywallScreenState extends State<PaywallScreen> {
         return;
       }
 
-      final package = packages.firstWhere(
-        (p) => p.packageType == PackageType.lifetime,
-        orElse: () =>
-            packages.first,
+      final preferred = PurchaseService.preferredOfferType(
+        packages.map((package) => package.packageType).toList(),
       );
+      final package = preferred == null
+          ? null
+          : packages.firstWhere((item) => item.packageType == preferred);
 
       if (mounted) {
         setState(() {
           _lifetimePackage = package;
-          _offerProblem = null;
+          _offerProblem = package == null
+              ? 'A oferta da Play Store não é o plano vitalício.'
+              : null;
           _isLoading = false;
         });
       }
@@ -66,15 +69,29 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   Future<void> _fazerCompra() async {
     if (_lifetimePackage == null) return;
+    await _runPurchase(
+      () => PurchaseService.comprarPacote(_lifetimePackage!),
+    );
+  }
 
+  Future<void> _restaurar() async {
+    await _runPurchase(PurchaseService.restaurarCompra);
+  }
+
+  Future<void> _runPurchase(Future<PurchaseResult> Function() action) async {
     setState(() => _isPurchasing = true);
-
-    bool sucesso = await PurchaseService.comprarPacote(_lifetimePackage!);
-
+    final result = await action();
+    if (!mounted) return;
     setState(() => _isPurchasing = false);
-
-    if (sucesso && mounted) {
+    if (result.active) {
       Navigator.pop(context, true);
+      return;
+    }
+    final message = result.message;
+    if (message != null && message.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
     }
   }
 
@@ -191,19 +208,12 @@ class _PaywallScreenState extends State<PaywallScreen> {
                     ),
                   ),
                 ),
-
-          SizedBox(height: 16),
-          TextButton(
-            onPressed: () async {
-              await Purchases.restorePurchases();
-              if (!context.mounted) return;
-              Navigator.pop(context);
-            },
-            child: Text(
-              "Já comprou? Restaurar agora",
-              style: TextStyle(color: Colors.grey),
+          if (!_isLoading)
+            TextButton(
+              onPressed: _isPurchasing ? null : _restaurar,
+              child: const Text('Já comprei'),
             ),
-          ),
+
         ],
       ),
     );

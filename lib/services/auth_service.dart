@@ -1,8 +1,7 @@
 import '../models/app_user.dart';
-import '../repositories/bank_repository.dart';
-import '../repositories/share_repository.dart';
 import '../validators.dart';
 import 'neon_auth_service.dart';
+import 'neon_data.dart';
 
 class AuthService {
   static AuthService? _instance;
@@ -40,16 +39,23 @@ class AuthService {
   Future<void> logout() => _neon.logout();
 
   Future<void> deleteAccount(String password) async {
-    if (currentUser == null) {
+    final user = currentUser;
+    if (user == null) {
       throw Exception('Usuário não logado.');
     }
-    await _neon.deleteAuthUser(password);
+
     try {
-      await ShareRepository().deleteAllForCurrentUser();
-      await BankRepository().deleteAllForCurrentUser();
-    } finally {
-      await logout();
+      await _neon.login(email: user.email, password: password);
+    } catch (error) {
+      final message = error.toString();
+      if (message.contains('Invalid email or password')) {
+        throw Exception('Senha incorreta.');
+      }
+      rethrow;
     }
+
+    await NeonData.deleteMyAccount();
+    await logout();
   }
 
   bool isValidEmail(String email) => isValidEmailAddress(email);

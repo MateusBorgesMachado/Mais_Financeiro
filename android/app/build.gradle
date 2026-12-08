@@ -89,6 +89,14 @@ configurations.all {
     }
 }
 
+tasks.configureEach { task ->
+    if (task.name.contains("NativeSymbol")) {
+        task.doNotTrackState(
+            "O Windows nega o hash do arquivo temporário dos símbolos nativos."
+        )
+    }
+}
+
 flutter {
     source '../..'
 }

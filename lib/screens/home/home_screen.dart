@@ -9,6 +9,7 @@ import 'package:mais_financeiro/models/transaction.dart';
 import 'package:mais_financeiro/money.dart';
 import 'package:mais_financeiro/repositories/bank_repository.dart';
 import 'package:mais_financeiro/repositories/share_repository.dart';
+import 'package:mais_financeiro/repositories/suggestion_repository.dart';
 import 'package:mais_financeiro/screens/home/bank_form_screen.dart';
 import 'package:mais_financeiro/screens/home/delete_bank_screen.dart';
 import 'package:mais_financeiro/screens/home/statement_screen.dart';
@@ -332,6 +333,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       await AuthService.instance.deleteAccount(password);
+      await PurchaseService.logout();
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
     } catch (error) {
@@ -349,6 +351,56 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           backgroundColor: Colors.red,
         ),
+      );
+    }
+  }
+
+  Future<void> _openSuggestion() async {
+    final controller = TextEditingController();
+    final message = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Sugestão'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: 500,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: 'Conte o que podemos melhorar',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('Enviar'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (!mounted || message == null || message.isEmpty) return;
+
+    try {
+      await SuggestionRepository().send(message);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sugestão enviada. Obrigado!')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível enviar a sugestão: $error')),
       );
     }
   }
@@ -375,6 +427,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       await AuthService.instance.logout();
+      await PurchaseService.logout();
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
     } catch (error) {
@@ -409,27 +462,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
-          FutureBuilder<bool>(
-            future: PurchaseService.isPremium(),
-            builder: (context, snapshot) {
-              if (snapshot.data == true) return const SizedBox.shrink();
-              return IconButton(
-                icon: const Icon(
-                  Icons.workspace_premium,
-                  color: Colors.amberAccent,
-                ),
-                onPressed: () async {
-                  await showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (context) => const PaywallScreen(),
-                  );
-                  if (mounted) setState(() {});
-                },
-              );
-            },
-          ),
+          if (!PurchaseService.isPremium)
+            IconButton(
+              icon: const Icon(
+                Icons.workspace_premium,
+                color: Colors.amberAccent,
+              ),
+              onPressed: () async {
+                await showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (context) => const PaywallScreen(),
+                );
+                if (mounted) setState(() {});
+              },
+            ),
           _InviteButton(
             hasPending: _pendingInvites.isNotEmpty,
             onPressed: _showInvites,
@@ -664,6 +712,23 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _openSuggestion,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.grey.shade500,
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                minimumSize: Size.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              ),
+              child: const Text(
+                'Sugestão',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+              ),
             ),
           ),
         ],

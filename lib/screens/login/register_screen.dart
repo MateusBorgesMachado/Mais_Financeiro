@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import 'package:flutter/services.dart';
+import 'package:mais_financeiro/services/purchase_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -68,6 +69,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         );
 
+        await PurchaseService.login();
+        if (!mounted) return;
         Navigator.of(
           context,
         ).pushNamedAndRemoveUntil('/home', (route) => false);

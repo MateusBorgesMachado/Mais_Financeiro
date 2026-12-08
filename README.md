@@ -38,7 +38,7 @@ No Android de release, `android/app/build.gradle` assina com `android/key.proper
 
 ## Banco
 
-Rode `neon/001_schema.sql` no SQL Editor depois de ativar o Neon Auth e a Data API. O script pode ser executado de novo. Ele cria ou renomeia as tabelas antigas em português, liga RLS e recria as políticas.
+Rode `neon/001_schema.sql` no SQL Editor depois de ativar o Neon Auth e a Data API. O script pode ser executado de novo. Ele cria ou renomeia as tabelas antigas em português, liga RLS e recria as políticas. Em seguida rode `neon/003_suggestions.sql` e `neon/004_delete_account.sql`.
 
 Tabelas em `public`:
 
@@ -66,7 +66,7 @@ Regras de acesso:
 
 Se o banco ainda tiver `balance` ou `amount` como `double precision`, rode o script antes de abrir esta versão do app. A conversão multiplica o valor antigo por 100 uma única vez. Rodar o script depois que o app novo já gravou centavos na coluna antiga multiplica esses centavos de novo.
 
-Excluir a conta chama `POST /delete-user` com a senha e, em seguida, apaga convites, lançamentos e contas. O Neon Auth precisa aceitar essa rota. Se responder 404, a exclusão está desligada e os dados permanecem.
+Excluir a conta confere a senha no login e chama `delete_my_account()`. A função apaga convites, lançamentos, contas, sugestões e o usuário em `neon_auth`. O `POST /delete-user` do Neon Auth responde 404 porque essa rota vem desligada, então a exclusão não depende dela.
 
 A sessão (JWT, cookie e usuário) fica no armazenamento criptografado do aparelho. Uma sessão antiga do `SharedPreferences` é copiada para lá no próximo acesso.
 

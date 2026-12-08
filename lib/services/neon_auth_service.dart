@@ -222,17 +222,6 @@ class NeonAuthService {
     return user;
   }
 
-  Future<void> deleteAuthUser(String password) async {
-    final response = await _http.post(
-      Uri.parse('${NeonConfig.authRoot}/delete-user'),
-      headers: _authHeaders(_cookie),
-      body: jsonEncode({'password': password}),
-    );
-    if (response.statusCode >= 400) {
-      throw Exception(_authError(response));
-    }
-  }
-
   Future<void> _migrateLegacySession() async {
     final prefs = await SharedPreferences.getInstance();
     final jwt = prefs.getString(_jwtKey);

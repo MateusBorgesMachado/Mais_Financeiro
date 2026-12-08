@@ -32,10 +32,9 @@ class _SharingScreenState extends State<SharingScreen> {
   }
 
   Future<void> _load() async {
-    final premium = await PurchaseService.isPremium();
     if (!mounted) return;
     setState(() {
-      _isPremium = premium;
+      _isPremium = PurchaseService.isPremium;
       _isLoading = true;
     });
     try {
@@ -99,8 +98,7 @@ class _SharingScreenState extends State<SharingScreen> {
       backgroundColor: Colors.transparent,
       builder: (context) => const PaywallScreen(),
     );
-    final premium = await PurchaseService.isPremium();
-    if (mounted) setState(() => _isPremium = premium);
+    if (mounted) setState(() => _isPremium = PurchaseService.isPremium);
   }
 
   void _showError(String message) {

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:mais_financeiro/services/auth_service.dart';
+import 'package:mais_financeiro/services/neon_data.dart';
 
 class OfferLoad {
   const OfferLoad({required this.packages, this.problem});
@@ -11,11 +12,21 @@ class OfferLoad {
   final String? problem;
 }
 
+class PurchaseResult {
+  const PurchaseResult({required this.active, this.message});
+
+  final bool active;
+  final String? message;
+}
+
 class PurchaseService {
   static const _googleApiKey = 'goog_vURmLBofLLDVOvFdTgPcEgvZGPF';
   static const _appleApiKey = 'appl_sua_chave_aqui';
 
   static const String entitlementId = 'financeiro_premium_lifetime';
+
+  static bool _premium = false;
+  static bool get isPremium => _premium;
 
   static Future<void>? _ready;
 
@@ -48,27 +59,87 @@ class PurchaseService {
   }
 
   static Future<void> login() async {
-    await init();
-    final userId = AuthService.instance.currentUser?.id;
-    if (userId != null) {
-      await Purchases.logIn(userId);
+    try {
+      await init();
+      final userId = AuthService.instance.currentUser?.id;
+      if (userId != null && await Purchases.appUserID != userId) {
+        await Purchases.logIn(userId);
+      }
+    } on PlatformException catch (e) {
+      debugPrint('Erro ao identificar usuário no RevenueCat: $e');
+    } finally {
+      await _readPremium();
+      await _syncPremiumFromStore();
     }
   }
 
-  static Future<bool> isPremium() async {
+  static Future<void> logout() async {
+    _premium = false;
     try {
       await init();
-      CustomerInfo customerInfo = await Purchases.getCustomerInfo();
-      return customerInfo.entitlements.all[entitlementId]?.isActive ?? false;
+      if (await Purchases.isAnonymous) return;
+      await Purchases.logOut();
     } on PlatformException catch (e) {
-      debugPrint('Erro ao verificar premium: $e');
-      return false;
+      debugPrint('Erro ao sair do RevenueCat: $e');
+    }
+  }
+
+  static Future<void> _readPremium() async {
+    if (AuthService.instance.currentUser?.id == null) {
+      _premium = false;
+      return;
+    }
+    try {
+      _premium = await NeonData.myPremium();
+    } catch (error) {
+      debugPrint('Erro ao verificar premium: $error');
+      _premium = false;
     }
   }
 
   static Future<int> sharingLimit() async {
-    bool premium = await isPremium();
-    return premium ? 999 : 0;
+    return isPremium ? 999 : 0;
+  }
+
+  static Future<void> _syncPremiumFromStore() async {
+    if (_premium || AuthService.instance.currentUser?.id == null) return;
+    try {
+      final info = await Purchases.getCustomerInfo();
+      final transactionId = grantTransactionId(info);
+      if (transactionId == null) return;
+      await NeonData.markPremium(transactionId);
+      _premium = true;
+    } catch (error) {
+      debugPrint('Erro ao sincronizar premium: $error');
+    }
+  }
+
+  /// Id da compra vitalícia ativa, inclusive quando a Play já a conhecia.
+  @visibleForTesting
+  static String? grantTransactionId(CustomerInfo info) {
+    final entitlement = info.entitlements.all[entitlementId];
+    if (entitlement == null || !entitlement.isActive) return null;
+
+    final productId = entitlement.productIdentifier;
+    final transactions = info.nonSubscriptionTransactions;
+    for (var i = transactions.length - 1; i >= 0; i--) {
+      final transaction = transactions[i];
+      if (transaction.productIdentifier != productId) continue;
+      final id = transaction.transactionIdentifier.trim();
+      if (id.isNotEmpty) return id;
+    }
+
+    final date = entitlement.originalPurchaseDate.trim();
+    if (productId.trim().isEmpty || date.isEmpty) return null;
+    return '${productId.trim()}:$date';
+  }
+
+  /// Prefere o pacote vitalício. Um pacote único também serve.
+  /// Vários pacotes sem vitalício não escolhem um produto errado.
+  static PackageType? preferredOfferType(List<PackageType> types) {
+    if (types.contains(PackageType.lifetime)) return PackageType.lifetime;
+    if (types.length == 1) return types.single;
+    return null;
   }
 
   static Future<OfferLoad> fetchOffers() async {
@@ -141,6 +212,11 @@ class PurchaseService {
         return 'A Play Store não respondeu. $detail';
       case PurchasesErrorCode.productNotAvailableForPurchaseError:
         return 'O produto não está disponível para compra nesta conta.';
+      case PurchasesErrorCode.purchaseNotAllowedError:
+        return 'A Play Store bloqueou a compra neste aparelho. '
+            'Desinstale esta versão, instale o app pelo link da faixa de teste '
+            'e entre na Play Store com a conta de licença. '
+            'A compra de teste, sem cobrança, só aparece depois que a oferta carregar.';
       default:
         return detail.isEmpty
             ? 'Não foi possível carregar a oferta.'
@@ -148,16 +224,71 @@ class PurchaseService {
     }
   }
 
-  static Future<bool> comprarPacote(Package package) async {
+  static Future<PurchaseResult> comprarPacote(Package package) async {
     try {
-      CustomerInfo customerInfo = await Purchases.purchasePackage(package);
-      return customerInfo.entitlements.all[entitlementId]?.isActive ?? false;
-    } on PlatformException catch (e) {
-      var errorCode = PurchasesErrorHelper.getErrorCode(e);
-      if (errorCode != PurchasesErrorCode.purchaseCancelledError) {
-        debugPrint('Erro na compra: $e');
-      }
-      return false;
+      await login();
+      final result = await Purchases.purchase(PurchaseParams.package(package));
+      return await _activate(result.customerInfo);
+    } on PlatformException catch (error) {
+      return _fromPlatformError(error);
+    } catch (error) {
+      return _fromSaveError(error);
     }
+  }
+
+  static Future<PurchaseResult> restaurarCompra() async {
+    try {
+      await login();
+      if (isPremium) return const PurchaseResult(active: true);
+      final info = await Purchases.restorePurchases();
+      return await _activate(info);
+    } on PlatformException catch (error) {
+      return _fromPlatformError(error);
+    } catch (error) {
+      return _fromSaveError(error);
+    }
+  }
+
+  static Future<PurchaseResult> _activate(CustomerInfo info) async {
+    final transactionId = grantTransactionId(info);
+    if (transactionId == null) {
+      return const PurchaseResult(
+        active: false,
+        message: 'A compra não ativou o premium.',
+      );
+    }
+    await NeonData.markPremium(transactionId);
+    _premium = true;
+    return const PurchaseResult(active: true);
+  }
+
+  static Future<PurchaseResult> _fromPlatformError(PlatformException error) async {
+    final code = PurchasesErrorHelper.getErrorCode(error);
+    if (code == PurchasesErrorCode.purchaseCancelledError) {
+      return const PurchaseResult(active: false);
+    }
+    if (code == PurchasesErrorCode.productAlreadyPurchasedError) {
+      try {
+        if (isPremium) return const PurchaseResult(active: true);
+        final info = await Purchases.restorePurchases();
+        return await _activate(info);
+      } on PlatformException catch (restoreError) {
+        debugPrint('Erro ao restaurar compra: $restoreError');
+        return PurchaseResult(
+          active: false,
+          message: _purchaseErrorMessage(restoreError),
+        );
+      } catch (restoreError) {
+        return _fromSaveError(restoreError);
+      }
+    }
+    debugPrint('Erro na compra: $error');
+    return PurchaseResult(active: false, message: _purchaseErrorMessage(error));
+  }
+
+  static PurchaseResult _fromSaveError(Object error) {
+    debugPrint('Erro ao gravar premium: $error');
+    final message = error.toString().replaceFirst('Exception: ', '');
+    return PurchaseResult(active: false, message: message);
   }
 }
